@@ -11,6 +11,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -54,7 +55,7 @@ class PlayerActivity : Activity() {
         spinner = findViewById(R.id.spinner)
         pv.useController = false
         pv.setShutterBackgroundColor(Color.BLACK)
-        idx = intent.getIntExtra("i", 0)
+        idx = intent.getIntExtra("i", 0).coerceAtLeast(0)
     }
 
     @Suppress("DEPRECATION")
@@ -93,12 +94,12 @@ class PlayerActivity : Activity() {
                 tries++
                 spinner.visibility = View.GONE
                 if (tries <= 4) {
-                    if (tries >= 2) hls = !hls
+                    if (tries >= 2 && live()) hls = !hls
                     msg.text = "Reintentando ($tries/4)…"
                     msg.visibility = View.VISIBLE
                     h.postDelayed(retry, 1500)
                 } else {
-                    msg.text = "Canal no disponible\n↑ ↓ para cambiar de canal"
+                    msg.text = "No disponible\n↑ ↓ para cambiar"
                     msg.visibility = View.VISIBLE
                 }
             }
@@ -108,13 +109,15 @@ class PlayerActivity : Activity() {
         play(idx)
     }
 
+    private fun live() = Store.current.getOrNull(idx)?.type == 0
+
     private fun play(i: Int) {
         val list = Store.current
         idx = ((i % list.size) + list.size) % list.size
         val ch = list[idx]
         h.removeCallbacks(retry)
         val mi = MediaItem.Builder().setUri(ch.url)
-        if (hls || ch.url.contains(".m3u8", true)) mi.setMimeType(MimeTypes.APPLICATION_M3U8)
+        if (hls || ch.url.substringBefore('?').contains(".m3u8", true)) mi.setMimeType(MimeTypes.APPLICATION_M3U8)
         player?.apply {
             setMediaItem(mi.build())
             prepare()
@@ -130,13 +133,30 @@ class PlayerActivity : Activity() {
         play(i)
     }
 
+    private fun fmt(ms: Long): String {
+        val s = ms / 1000
+        val hh = s / 3600
+        val mm = (s % 3600) / 60
+        val ss = s % 60
+        return if (hh > 0) "%d:%02d:%02d".format(hh, mm, ss) else "%d:%02d".format(mm, ss)
+    }
+
     private fun showInfo() {
         val c = Store.current[idx]
-        val (now, next) = Epg.nowNext(c)
-        var t = "${idx + 1}/${Store.current.size}   ${c.name}"
-        if (now != null) t += "\nAhora  ${Epg.hm(now.start)}-${Epg.hm(now.stop)}  ${now.title}"
-        if (next != null) t += "\nDespués  ${Epg.hm(next.start)}  ${next.title}"
-        if (now == null && next == null) t += "\n${c.group}"
+        var t: String
+        if (!live()) {
+            val p = player
+            val pos = p?.currentPosition ?: 0L
+            val d = p?.duration ?: C.TIME_UNSET
+            t = c.name + "\n" + (if (p?.playWhenReady == false) "Pausa   " else "") + fmt(pos) +
+                (if (d != C.TIME_UNSET && d > 0) " / " + fmt(d) else "") + "\n◄ ►  adelantar / atrasar"
+        } else {
+            val (now, next) = Epg.nowNext(c)
+            t = "${idx + 1}/${Store.current.size}   ${c.name}"
+            if (now != null) t += "\nAhora  ${Epg.hm(now.start)}-${Epg.hm(now.stop)}  ${now.title}"
+            if (next != null) t += "\nDespués  ${Epg.hm(next.start)}  ${next.title}"
+            if (now == null && next == null) t += "\n${c.group}"
+        }
         info.text = t
         info.visibility = View.VISIBLE
         h.removeCallbacks(hideInfo)
@@ -149,11 +169,18 @@ class PlayerActivity : Activity() {
         else -> -1
     }
 
+    private fun seek(ms: Long, e: KeyEvent) {
+        val p = player ?: return
+        val step = if (e.repeatCount > 2) ms * 4 else ms
+        p.seekTo((p.currentPosition + step).coerceAtLeast(0))
+        showInfo()
+    }
+
     override fun onKeyDown(k: Int, e: KeyEvent): Boolean {
         val d = digit(k)
         if (d >= 0) {
             num = (num + d).takeLast(4)
-            info.text = "Canal  $num"
+            info.text = "Número  $num"
             info.visibility = View.VISIBLE
             h.removeCallbacks(hideInfo)
             h.removeCallbacks(jump)
@@ -163,8 +190,20 @@ class PlayerActivity : Activity() {
         return when (k) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> { zapTo(idx + 1); true }
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> { zapTo(idx - 1); true }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND ->
+                if (!live()) { seek(-10_000, e); true } else super.onKeyDown(k, e)
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ->
+                if (!live()) { seek(10_000, e); true } else super.onKeyDown(k, e)
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                player?.let { it.playWhenReady = !it.playWhenReady }; showInfo(); true
+            }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_MENU -> {
-                if (num.isNotEmpty()) { h.removeCallbacks(jump); jump.run() } else showInfo()
+                if (num.isNotEmpty()) { h.removeCallbacks(jump); jump.run() }
+                else {
+                    if (!live() && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER))
+                        player?.let { it.playWhenReady = !it.playWhenReady }
+                    showInfo()
+                }
                 true
             }
             else -> super.onKeyDown(k, e)

@@ -1,10 +1,12 @@
 package com.lite.iptv
 
+import android.app.AlertDialog
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.view.View
+import android.view.WindowManager
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -17,32 +19,48 @@ import java.net.URL
 import java.text.Normalizer
 import java.util.Collections
 
+/** type: 0 = TV en vivo, 1 = película, 2 = serie. seriesId > 0 => carpeta de serie (se abre para ver episodios). */
 data class Channel(
-    val name: String, val url: String, val group: String, val logo: String, val tvgId: String = ""
-)
+    val name: String, val url: String, val group: String, val logo: String,
+    val tvgId: String = "", val type: Int = 0, val seriesId: Int = 0
+) {
+    val key: String get() = if (seriesId > 0) "s:$seriesId" else url
+}
 
 class Parsed(val channels: List<Channel>, val epg: String)
 
 object Store {
-    @Volatile var all: List<Channel> = emptyList()
+    @Volatile var live: List<Channel> = emptyList()
+    @Volatile var vod: List<Channel> = emptyList()
+    @Volatile var series: List<Channel> = emptyList()
+    val all: List<Channel> get() = live + vod + series
     var current: List<Channel> = emptyList()
 }
 
 object Ui {
     private val diac = Regex("\\p{M}+")
 
-    /** Lienzo fijo de 960x540 dp en cualquier pantalla (720p, 1080p, 4K). */
+    /** Lienzo base de 960x540 dp (dividido por el zoom elegido) en cualquier pantalla: 720p, 1080p, 4K. */
     fun wrap(base: Context): Context {
         val dm = base.resources.displayMetrics
         val w = maxOf(dm.widthPixels, dm.heightPixels)
         val cfg = Configuration(base.resources.configuration)
-        cfg.densityDpi = (w * 160f / 960f).toInt().coerceAtLeast(120)
+        cfg.densityDpi = (w * 160f * Theme.zoomOf(base) / 960f).toInt().coerceAtLeast(120)
         return base.createConfigurationContext(cfg)
     }
 
     fun scale(v: View, focused: Boolean) {
         val s = if (focused) 1.04f else 1f
         v.animate().scaleX(s).scaleY(s).setDuration(110).start()
+    }
+
+    /** Hace el diálogo más ancho para que no se corte el texto. */
+    fun wide(d: AlertDialog, c: Context, dp: Int = 600) {
+        val dm = c.resources.displayMetrics
+        d.window?.setLayout(
+            minOf((dp * dm.density).toInt(), (dm.widthPixels * 0.92f).toInt()),
+            WindowManager.LayoutParams.WRAP_CONTENT
+        )
     }
 
     fun fold(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(diac, "").lowercase()
@@ -63,7 +81,7 @@ object Ui {
 }
 
 object Http {
-    const val UA = "Mozilla/5.0 (Linux; Android 9; TV) IPTVLite/1.1"
+    const val UA = "Mozilla/5.0 (Linux; Android 9; TV) IPTVLite/1.2"
 
     fun open(u: String): HttpURLConnection {
         var url = u
@@ -88,6 +106,17 @@ object Http {
 
 object M3u {
     private val attrRe = Regex("([A-Za-z0-9_-]+)=\"([^\"]*)\"")
+    private val vodExt = listOf(".mp4", ".mkv", ".avi", ".mov", ".m4v", ".wmv")
+
+    fun classify(url: String): Int {
+        val u = url.substringBefore('?').lowercase()
+        return when {
+            "/series/" in u -> 2
+            "/movie/" in u -> 1
+            vodExt.any { u.endsWith(it) } -> 1
+            else -> 0
+        }
+    }
 
     fun parse(file: File): Parsed {
         val out = ArrayList<Channel>()
@@ -116,7 +145,7 @@ object M3u {
                 } else if (!l.startsWith("#")) {
                     val n = name
                     if (n != null) {
-                        out.add(Channel(n, l, group.ifEmpty { "Sin grupo" }, logo, tid))
+                        out.add(Channel(n, l, group.ifEmpty { "Sin grupo" }, logo, tid, classify(l)))
                         name = null; group = ""; logo = ""; tid = ""
                     }
                 }

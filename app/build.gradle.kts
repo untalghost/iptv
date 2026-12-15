@@ -13,7 +13,7 @@ android {
         targetSdk = 34
         val build = (project.findProperty("verCode") as String?)?.toIntOrNull() ?: 0
         versionCode = 100 + build
-        versionName = "1.1.$build"
+        versionName = "1.2.$build"
         buildConfigField("String", "REPO", "\"${project.findProperty("repoSlug") ?: ""}\"")
     }
 
