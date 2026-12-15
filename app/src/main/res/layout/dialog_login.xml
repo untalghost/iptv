@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:padding="22dp">
+    <EditText android:id="@+id/etHost" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:hint="Servidor (ej. http://servidor:8080)" android:inputType="textUri" android:singleLine="true"
+        android:textSize="16sp" android:importantForAutofill="no" />
+    <EditText android:id="@+id/etUser" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:hint="Usuario" android:inputType="text"
+        android:singleLine="true" android:textSize="16sp" android:importantForAutofill="no" />
+    <EditText android:id="@+id/etPass" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:hint="Contraseña" android:inputType="textPassword"
+        android:singleLine="true" android:textSize="16sp" android:importantForAutofill="no" />
+    <EditText android:id="@+id/etEpg" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:hint="Guía EPG (opcional)" android:inputType="textUri"
+        android:singleLine="true" android:textSize="16sp" android:importantForAutofill="no" />
+</LinearLayout>

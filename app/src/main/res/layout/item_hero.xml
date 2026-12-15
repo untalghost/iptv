@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/hero" android:layout_width="match_parent" android:layout_height="250dp"
+    android:layout_marginBottom="10dp" android:clickable="true" android:focusable="true">
+    <TextView android:id="@+id/heroPh" android:layout_width="440dp" android:layout_height="match_parent"
+        android:layout_gravity="right" android:gravity="center" android:textColor="#33FFFFFF"
+        android:textSize="90sp" android:textStyle="bold" />
+    <ImageView android:id="@+id/heroImg" android:layout_width="440dp" android:layout_height="match_parent"
+        android:layout_gravity="right" android:contentDescription="@null" android:scaleType="centerCrop" />
+    <View android:id="@+id/heroFade" android:layout_width="match_parent" android:layout_height="match_parent" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:layout_marginRight="330dp" android:gravity="center_vertical" android:orientation="vertical"
+        android:paddingLeft="28dp" android:paddingRight="8dp">
+        <TextView android:id="@+id/heroBadge" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:singleLine="true" android:textColor="#3D8BFF"
+            android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:id="@+id/heroTitle" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="4dp" android:ellipsize="end"
+            android:maxLines="2" android:textColor="@color/text" android:textSize="27sp" android:textStyle="bold" />
+        <TextView android:id="@+id/heroMeta" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="4dp" android:ellipsize="end"
+            android:singleLine="true" android:textColor="@color/dim" android:textSize="13sp" />
+        <TextView android:id="@+id/heroPlot" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="6dp" android:ellipsize="end"
+            android:lineSpacingExtra="2dp" android:maxLines="2" android:textColor="#C9D6E8"
+            android:textSize="13sp" />
+        <TextView android:id="@+id/heroHint" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginTop="12dp" android:textColor="#3D8BFF"
+            android:textSize="13sp" android:textStyle="bold" />
+    </LinearLayout>
+    <View android:id="@+id/heroRing" android:layout_width="match_parent" android:layout_height="match_parent" />
+</FrameLayout>

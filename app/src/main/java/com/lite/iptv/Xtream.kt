@@ -10,11 +10,8 @@ object Xtream {
     class Cred(val base: String, val user: String, val pass: String)
 
     fun fromUrl(u: String): Cred? {
-        if (!u.contains("get.php")) return null
-        val uri = Uri.parse(u)
-        val un = uri.getQueryParameter("username") ?: return null
-        val pw = uri.getQueryParameter("password") ?: return null
-        return Cred("${uri.scheme}://${uri.authority}", un, pw)
+        val l = Source.fromFullUrl(u) ?: return null
+        return Cred(l.base, l.user, l.pass)
     }
 
     private fun api(c: Cred, action: String, extra: String = "") =
@@ -69,7 +66,8 @@ object Xtream {
             out.add(
                 Channel(
                     m["name"] ?: "Película", "${c.base}/movie/${c.user}/${c.pass}/$id.$ext",
-                    cat[m["category_id"] ?: ""] ?: "Películas", m["stream_icon"] ?: "", "", 1, 0
+                    cat[m["category_id"] ?: ""] ?: "Películas", m["stream_icon"] ?: "", "", 1, 0,
+                    m["rating"]?.takeIf { it.isNotEmpty() && it != "0" } ?: ""
                 )
             )
         }
@@ -84,7 +82,8 @@ object Xtream {
             out.add(
                 Channel(
                     m["name"] ?: "Serie", "", cat[m["category_id"] ?: ""] ?: "Series",
-                    m["cover"] ?: "", "", 2, id
+                    m["cover"] ?: "", "", 2, id,
+                    m["rating"]?.takeIf { it.isNotEmpty() && it != "0" } ?: "", m["plot"] ?: ""
                 )
             )
         }

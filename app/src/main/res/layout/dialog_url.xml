@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:padding="22dp">
+    <EditText android:id="@+id/etUrl" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:hint="URL de la lista (ej. http://servidor:8080/lista.m3u)" android:inputType="textUri|textMultiLine"
+        android:maxLines="3" android:minLines="1" android:textSize="15sp" android:importantForAutofill="no" />
+    <EditText android:id="@+id/etUrlEpg" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:hint="Guía EPG (opcional)" android:inputType="textUri"
+        android:singleLine="true" android:textSize="16sp" android:importantForAutofill="no" />
+</LinearLayout>

@@ -29,11 +29,14 @@ class SettingsActivity : Activity() {
         window.setBackgroundDrawable(ColorDrawable(Theme.bg))
         setContentView(R.layout.activity_settings)
         findViewById<View>(R.id.sroot).setBackgroundColor(Theme.bg)
+        findViewById<TextView>(R.id.stitleTop).setTextColor(Theme.text)
+        findViewById<TextView>(R.id.ssub).setTextColor(Theme.dim)
 
         rows = listOf(
             Row("LISTA Y APLICACIÓN", 0),
             Row("Añadir lista con QR (celular)", 1, "qr"),
-            Row("Escribir URL / usuario Xtream", 1, "url"),
+            Row("Iniciar sesión: servidor, usuario y contraseña", 1, "login"),
+            Row("Lista M3U directa (URL)", 1, "url"),
             Row("Archivo / USB", 1, "file"),
             Row("Recargar lista", 1, "reload"),
             Row("Actualizar app", 1, "update"),
@@ -42,9 +45,9 @@ class SettingsActivity : Activity() {
             Row("Color de acento", 2, "accent"),
             Row("Fondo", 2, "bg"),
             Row("Densidad de filas", 2, "dens"),
-            Row("Ancho de categorías", 2, "width"),
-            Row("Mostrar logos", 2, "logos"),
-            Row("Mostrar guía (EPG) en la lista", 2, "epg"),
+            Row("Ancho de categorías (En vivo)", 2, "width"),
+            Row("Mostrar logos e imágenes", 2, "logos"),
+            Row("Mostrar guía (EPG)", 2, "epg"),
             Row("Restablecer interfaz", 1, "resetui"),
             Row("IPTV Lite ${BuildConfig.VERSION_NAME}", 0)
         )
@@ -85,13 +88,15 @@ class SettingsActivity : Activity() {
             if (t == 0) {
                 val tv = TextView(p.context)
                 tv.setTextColor(Theme.accent)
-                tv.textSize = 13f
-                tv.setPadding(0, Theme.rowPx(p.context, 12), 0, Theme.rowPx(p.context, 4))
+                tv.textSize = 12.5f
+                tv.setPadding(Theme.dp(6), Theme.rowPx(p.context, 14), 0, Theme.rowPx(p.context, 4))
                 tv.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 return VH(tv)
             }
             val v = LayoutInflater.from(p.context).inflate(R.layout.item_setting, p, false)
             v.background = Theme.itemBg()
+            v.findViewById<TextView>(R.id.stitle).setTextColor(Theme.rowText())
+            v.findViewById<TextView>(R.id.sval).setTextColor(Theme.subText())
             return VH(v)
         }
 

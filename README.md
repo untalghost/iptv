@@ -1,36 +1,47 @@
-# IPTV Lite 1.1
+# IPTV Lite 1.3
 
-Reproductor IPTV ligero para Smart TV / Android TV de gama baja (Kotlin + Media3, ~2 MB).
+Reproductor IPTV ligero para Smart TV / Android TV de gama baja (Kotlin + Media3, ~2-3 MB).
+Interfaz tipo plataforma de streaming, pensada para usarse con mando a distancia.
 
-## Novedades 1.1
-- **Añadir lista desde el celular con QR**: el TV muestra un QR; lo escaneas (misma WiFi), pegas la URL
-  (o `servidor:puerto|usuario|clave` de Xtream), subes un archivo M3U o buscas un canal desde el teléfono.
-- **Buscador** (botón Buscar en el TV, o desde la página del celular). Ignora acentos y mayúsculas.
-- **Guía EPG (XMLTV)**: "Ahora / Después" en la lista y en el reproductor. Se detecta sola desde la lista
-  (`url-tvg`) o de Xtream (`xmltv.php`); también puedes indicarla en la página del celular. Soporta `.xml.gz`.
-- **Salto por número**: en el reproductor escribe 1-4 dígitos (posición en la lista actual) y espera o pulsa OK.
+## Novedades 1.3
+- **Inicio de sesión separado**: el servidor, el usuario y la contraseña van en campos distintos
+  (en el celular con QR y en el diálogo del TV). También se mantiene la opción de **Lista M3U directa (URL)**.
+  Si pegas un enlace Xtream completo (`get.php?...&username=...&password=...`) se reconocen los datos solos.
+- **Interfaz tipo plataforma de streaming**:
+  - Barra lateral: **Inicio · En vivo · Películas · Series · Buscar · Ajustes**.
+  - **Inicio**: banner destacado + filas horizontales de pósters (★ Mis favoritos, Películas, Series, En vivo).
+  - **En vivo**: categorías + lista de canales con logo, nombre y guía.
+  - **Películas / Series**: chips de categorías + catálogo en cuadrícula de pósters; al abrir una serie se ven sus episodios.
+  - **Buscar**: resultados en lista (canales, películas y series).
+- Se conserva todo lo anterior: QR desde el celular, archivo/USB, guía EPG, salto por número en el reproductor,
+  favoritos (OK mantenido), auto-actualización y personalización de interfaz en Ajustes.
 
 ## Mando
-- Lista: ↑↓←→ navegar, **OK** reproducir, **OK mantenido** = favorito ★
-- Reproductor: **↑ / CH+** siguiente, **↓ / CH−** anterior, **0-9** ir a canal, **OK** info, **Atrás** volver
+- Barra lateral: OK entra en la sección; ► pasa al contenido.
+- Inicio: ◄ ► navega por la fila, ▲ ▼ cambia de fila; OK abre.
+- En vivo: ► entra a la lista de canales, ▲ ▼ cambia de categoría, **OK** reproduce, **OK mantenido** = favorito ★.
+- Películas / Series: ◄ ► cambia de categoría, ▲ ▼ recorre el catálogo, OK abre. En una serie, **Atrás** vuelve.
+- Reproductor: **↑ / CH+** siguiente, **↓ / CH−** anterior, **0-9** ir al canal (posición en la lista actual),
+  **OK** info / pausa en películas, **◄ ►** ±10 s en películas y series, **Atrás** volver.
+
+## Añadir tu lista
+- **Desde el celular (QR)**: en la app pulsa «Añadir lista» o abre Ajustes → Añadir lista con QR. Escanea el QR
+  con la cámara (misma WiFi) y en la página escribe Servidor, Usuario y Contraseña (Xtream) o una URL M3U directa.
+- **En el TV**: Ajustes → «Iniciar sesión: servidor, usuario y contraseña» o «Lista M3U directa (URL)».
+- **USB / archivo**: Ajustes → Archivo / USB.
+
+## Ajustes → Interfaz
+Zoom (80 %–130 %), color de acento, fondo, densidad de filas, ancho de categorías (En vivo),
+mostrar logos e imágenes, mostrar guía EPG y restablecer interfaz.
 
 ## Compilar (GitHub + Termux)
 ```
+cd ~
+unzip -o ~/storage/downloads/IPTVLite.zip
 cd IPTVLite
-bash termux_subir.sh "mensaje"
+git add -A
+git commit -m "v1.3 login separado e interfaz streaming"
+git push
 ```
-Sube el código, GitHub Actions compila y el script descarga `IPTV-Lite.apk`.
-También en GitHub → Releases → latest.
-
-## Auto-actualización (1.1.x)
-Cada `git push` a main compila y publica la release **latest** con `code=N`.
-La app consulta `api.github.com/repos/<repo>/releases/tags/latest` al abrir (y con el botón «Actualizar app»),
-descarga el APK y abre el instalador. Requisitos: repo **público** y secrets `KS_B64` / `KS_PASS`
-(clave de firma fija, carpeta `signing/`, que NO se sube a git).
-
-## 1.2
-- Pestañas **En vivo / Películas / Series**. Películas y series de listas Xtream por la API (con episodios al abrir una serie; «Atrás» vuelve).
-- Pantalla de **Ajustes**: añadir lista (QR/URL/USB), recargar lista, actualizar app y personalización de la interfaz
-  (zoom, color de acento, fondo, densidad, ancho de categorías, logos, guía).
-- Películas/series: ◄ ► adelantan/atrasan 10 s, OK pausa.
-- Arreglado: el foco ya no salta arriba al bajar por las categorías; diálogo del QR ya no se corta.
+GitHub Actions compila y publica la release **latest** con `code=N`; la TV ofrece la versión nueva al abrir la app.
+Requisitos: repo **público** y secrets `KS_B64` / `KS_PASS` (firma fija; la carpeta `signing/` no se sube a git).

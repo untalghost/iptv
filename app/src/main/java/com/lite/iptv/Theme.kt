@@ -1,10 +1,32 @@
 package com.lite.iptv
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+
+/** Degradado horizontal con paradas exactas (para fundir la portada del banner con el fondo). */
+class FadeDrawable(private val stops: FloatArray, private val colors: IntArray) : Drawable() {
+    private val paint = Paint()
+    override fun onBoundsChange(bounds: Rect) {
+        if (bounds.width() <= 0) return
+        paint.shader = LinearGradient(bounds.left.toFloat(), 0f, bounds.right.toFloat(), 0f, colors, stops, Shader.TileMode.CLAMP)
+    }
+    override fun draw(canvas: Canvas) { canvas.drawRect(bounds, paint) }
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
 
 /** Ajustes de interfaz (guardados en prefs "ui"). */
 object Theme {
@@ -29,12 +51,23 @@ object Theme {
     var accent = ACC[0]
     var bg = BG[0]
     var surface = 0
+    var surface2 = 0
+    var side = 0
+    var text = 0xFFF2F5FA.toInt()
+    var dim = 0xFF93A0B4.toInt()
     var rowScale = 1f
     var groupW = 220
     var logos = true
     var epg = true
     private var radius = 20f
-    private var cs: Drawable.ConstantState? = null
+    private var dens = 1f
+    private var itemCs: Drawable.ConstantState? = null
+    private var navCs: Drawable.ConstantState? = null
+    private var cardCs: Drawable.ConstantState? = null
+    private var chipCs: Drawable.ConstantState? = null
+    private var heroCs: Drawable.ConstantState? = null
+    private var labelCs: ColorStateList? = null
+    private var actCs: ColorStateList? = null
 
     private fun prefs(c: Context) = c.getSharedPreferences("ui", Context.MODE_PRIVATE)
     fun get(c: Context, k: String): Int = prefs(c).getInt(k, DEF[k]!!).coerceIn(0, OPTS[k]!!.size - 1)
@@ -51,28 +84,144 @@ object Theme {
     fun load(c: Context) {
         accent = ACC[get(c, "accent")]
         bg = BG[get(c, "bg")]
-        surface = mix(bg, Color.WHITE, 0.14f)
+        surface = mix(bg, Color.WHITE, 0.09f)
+        surface2 = mix(bg, Color.WHITE, 0.18f)
+        side = mix(bg, Color.WHITE, 0.035f)
         rowScale = DENS[get(c, "dens")]
         groupW = WIDTH[get(c, "width")]
         logos = get(c, "logos") == 1
         epg = get(c, "epg") == 1
-        radius = 10f * c.resources.displayMetrics.density
-        cs = null
+        dens = c.resources.displayMetrics.density
+        radius = 12f * dens
+        itemCs = null; navCs = null; cardCs = null; chipCs = null; heroCs = null; ringCs = null
+        labelCs = null; actCs = null; subCs = null
     }
 
-    private fun shape(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = radius }
+    fun dp(v: Int): Int = (v * dens).toInt()
 
+    private fun shape(color: Int, r: Float = radius) = GradientDrawable().apply { setColor(color); cornerRadius = r }
+
+    private fun selector(focused: Drawable, activated: Drawable, normal: Drawable): Drawable {
+        val d = StateListDrawable()
+        d.addState(intArrayOf(android.R.attr.state_focused), focused)
+        d.addState(intArrayOf(android.R.attr.state_activated), activated)
+        d.addState(intArrayOf(), normal)
+        return d
+    }
+
+    /** Filas (canales, ajustes, episodios). */
     fun itemBg(): Drawable {
-        var s = cs
+        var s = itemCs
         if (s == null) {
-            val d = StateListDrawable()
-            d.addState(intArrayOf(android.R.attr.state_focused), shape(accent))
-            d.addState(intArrayOf(android.R.attr.state_activated), shape(surface))
-            d.addState(intArrayOf(), shape(Color.TRANSPARENT))
-            s = d.constantState
-            cs = s
+            s = selector(shape(accent), shape(surface2), shape(Color.TRANSPARENT)).constantState
+            itemCs = s
         }
         return s!!.newDrawable()
+    }
+
+    /** Botones de la barra lateral. */
+    fun navBg(): Drawable {
+        var s = navCs
+        if (s == null) {
+            s = selector(shape(accent), shape(surface2), shape(Color.TRANSPARENT)).constantState
+            navCs = s
+        }
+        return s!!.newDrawable()
+    }
+
+    /** Tarjetas de póster. */
+    fun cardBg(): Drawable {
+        var s = cardCs
+        if (s == null) {
+            s = selector(shape(mix(surface2, accent, 0.22f)), shape(surface2), shape(surface)).constantState
+            cardCs = s
+        }
+        return s!!.newDrawable()
+    }
+
+    private var ringCs: Drawable.ConstantState? = null
+
+    /** Aro de foco que se dibuja encima de la tarjeta; se activa con ring.isActivated desde el listener de foco. */
+    fun ringBg(): Drawable {
+        var s = ringCs
+        if (s == null) {
+            val ring = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(3), accent)
+                cornerRadius = radius
+            }
+            val clear = shape(Color.TRANSPARENT)
+            s = selector(clear, ring, clear).constantState
+            ringCs = s
+        }
+        return s!!.newDrawable()
+    }
+
+    /** Chips de categorías. */
+    fun chipBg(): Drawable {
+        var s = chipCs
+        if (s == null) {
+            s = selector(shape(accent), shape(surface2), shape(mix(bg, Color.WHITE, 0.07f))).constantState
+            chipCs = s
+        }
+        return s!!.newDrawable()
+    }
+
+    /** Banner destacado de Inicio. */
+    fun heroBg(): Drawable {
+        var s = heroCs
+        if (s == null) {
+            s = selector(shape(mix(surface, accent, 0.12f)), shape(surface), shape(surface)).constantState
+            heroCs = s
+        }
+        return s!!.newDrawable()
+    }
+
+    private fun labelColors(): ColorStateList {
+        var c = labelCs
+        if (c == null) {
+            c = ColorStateList(
+                arrayOf(
+                    intArrayOf(android.R.attr.state_focused),
+                    intArrayOf(android.R.attr.state_activated),
+                    intArrayOf()
+                ),
+                intArrayOf(Color.WHITE, accent, text)
+            )
+            labelCs = c
+        }
+        return c
+    }
+
+    /** Texto e iconos de la barra lateral / chips. */
+    fun navText(): ColorStateList = labelColors()
+
+    private var subCs: ColorStateList? = null
+
+    /** Texto secundario (EPG, valores): blanco sobre el foco, gris si no. */
+    fun subText(): ColorStateList {
+        var c = subCs
+        if (c == null) {
+            c = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                intArrayOf(Color.WHITE, dim)
+            )
+            subCs = c
+        }
+        return c
+    }
+
+    /** Texto de las filas (canal, ajustes). */
+    fun rowText(): ColorStateList {
+        var c = actCs
+        if (c == null) {
+            c = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                intArrayOf(Color.WHITE, text)
+            )
+            actCs = c
+        }
+        return c
     }
 
     fun rowPx(c: Context, baseDp: Int): Int = (baseDp * c.resources.displayMetrics.density * rowScale).toInt()
