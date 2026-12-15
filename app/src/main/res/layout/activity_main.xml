@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/bg" android:orientation="vertical"
+    android:paddingLeft="32dp" android:paddingRight="32dp" android:paddingTop="20dp" android:paddingBottom="12dp">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="IPTV Lite" android:textColor="@color/text" android:textSize="26sp" android:textStyle="bold" />
+        <TextView android:id="@+id/btnPhone" style="@style/Btn" android:text="Añadir lista (QR)" />
+        <TextView android:id="@+id/btnSearch" style="@style/Btn" android:text="Buscar" />
+        <TextView android:id="@+id/btnRefresh" style="@style/Btn" android:text="Recargar lista" />
+        <TextView android:id="@+id/btnUpdate" style="@style/Btn" android:text="Actualizar app" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:layout_marginTop="14dp" android:orientation="horizontal">
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/groups"
+            android:layout_width="220dp" android:layout_height="match_parent" android:focusable="false" />
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/channels"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:layout_marginLeft="20dp" android:focusable="false" />
+    </LinearLayout>
+
+    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingTop="8dp" android:textColor="@color/dim" android:textSize="13sp" android:singleLine="true" />
+</LinearLayout>
