@@ -1,5 +1,6 @@
 package com.lite.iptv
 
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -13,169 +14,8 @@ import androidx.recyclerview.widget.RecyclerView
  * porque RecyclerView la re-vincula, el foco se pierde y Android lo manda al primer elemento.
  * Los cambios visuales (activado, estrella, guía) se aplican directamente a las vistas.
  */
-class GroupAdapter(private val onPick: (Int) -> Unit) : RecyclerView.Adapter<GroupAdapter.VH>() {
-    var items: List<String> = emptyList()
-    var selected = 1
-    private var rv: RecyclerView? = null
 
-    class VH(val tv: TextView) : RecyclerView.ViewHolder(tv)
-
-    override fun onAttachedToRecyclerView(r: RecyclerView) { rv = r }
-    override fun onDetachedFromRecyclerView(r: RecyclerView) { if (rv === r) rv = null }
-
-    fun select(i: Int) {
-        selected = i
-        val r = rv ?: return
-        for (k in 0 until r.childCount) {
-            val ch = r.getChildAt(k)
-            ch.isActivated = r.getChildAdapterPosition(ch) == i
-        }
-    }
-
-    override fun onCreateViewHolder(p: ViewGroup, t: Int): VH {
-        val tv = LayoutInflater.from(p.context).inflate(R.layout.item_group, p, false) as TextView
-        tv.background = Theme.itemBg()
-        tv.setTextColor(Theme.rowText())
-        tv.layoutParams.height = Theme.rowPx(p.context, 44)
-        return VH(tv)
-    }
-
-    override fun onBindViewHolder(h: VH, i: Int) {
-        h.tv.text = items[i]
-        h.tv.isActivated = i == selected
-        h.tv.setOnFocusChangeListener { v, f ->
-            Ui.scale(v, f)
-            if (f) onPick(h.bindingAdapterPosition)
-        }
-        h.tv.setOnClickListener { onPick(h.bindingAdapterPosition) }
-    }
-
-    override fun getItemCount() = items.size
-}
-
-/** Chips horizontales de categorías (Películas / Series). */
-class ChipAdapter(private val onPick: (Int) -> Unit) : RecyclerView.Adapter<ChipAdapter.VH>() {
-    var items: List<String> = emptyList()
-    var selected = 0
-    private var rv: RecyclerView? = null
-
-    class VH(val tv: TextView) : RecyclerView.ViewHolder(tv)
-
-    override fun onAttachedToRecyclerView(r: RecyclerView) { rv = r }
-    override fun onDetachedFromRecyclerView(r: RecyclerView) { if (rv === r) rv = null }
-
-    fun select(i: Int) {
-        selected = i
-        val r = rv ?: return
-        for (k in 0 until r.childCount) {
-            val ch = r.getChildAt(k)
-            ch.isActivated = r.getChildAdapterPosition(ch) == i
-        }
-    }
-
-    override fun onCreateViewHolder(p: ViewGroup, t: Int): VH {
-        val tv = LayoutInflater.from(p.context).inflate(R.layout.item_chip, p, false) as TextView
-        tv.background = Theme.chipBg()
-        tv.setTextColor(Theme.navText())
-        return VH(tv)
-    }
-
-    override fun onBindViewHolder(h: VH, i: Int) {
-        h.tv.text = items[i]
-        h.tv.isActivated = i == selected
-        h.tv.setOnFocusChangeListener { v, f ->
-            if (f) v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(100).start()
-            else v.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
-            if (f) onPick(h.bindingAdapterPosition)
-        }
-        h.tv.setOnClickListener { onPick(h.bindingAdapterPosition) }
-    }
-
-    override fun getItemCount() = items.size
-}
-
-/** Filas: canales en vivo, episodios, resultados de búsqueda. */
-class ChannelAdapter(
-    private val onPlay: (Int) -> Unit,
-    private val onFav: (Channel, Int) -> Unit,
-    private val isFav: (Channel) -> Boolean
-) : RecyclerView.Adapter<ChannelAdapter.VH>() {
-    var items: List<Channel> = emptyList()
-
-    class VH(v: View) : RecyclerView.ViewHolder(v) {
-        val box: View = v.findViewById(R.id.logoBox)
-        val logo: ImageView = v.findViewById(R.id.logo)
-        val logoPh: TextView = v.findViewById(R.id.logoPh)
-        val name: TextView = v.findViewById(R.id.name)
-        val epg: TextView = v.findViewById(R.id.epg)
-        val star: TextView = v.findViewById(R.id.star)
-    }
-
-    override fun onCreateViewHolder(p: ViewGroup, t: Int): VH {
-        val v = LayoutInflater.from(p.context).inflate(R.layout.item_channel, p, false)
-        v.background = Theme.itemBg()
-        v.layoutParams.height = Theme.rowPx(p.context, 64)
-        val h = VH(v)
-        h.name.setTextColor(Theme.rowText())
-        h.epg.setTextColor(Theme.subText())
-        h.box.visibility = if (Theme.logos) View.VISIBLE else View.GONE
-        return h
-    }
-
-    private fun bindEpg(h: VH, c: Channel) {
-        val now = if (Theme.epg) Epg.nowNext(c).first else null
-        if (now != null) {
-            h.epg.text = "${Epg.hm(now.start)}  ${now.title}"
-            h.epg.visibility = View.VISIBLE
-        } else h.epg.visibility = View.GONE
-    }
-
-    /** Actualiza la guía de las filas visibles sin tocar el foco. */
-    fun refreshEpg(rv: RecyclerView) {
-        for (k in 0 until rv.childCount) {
-            val h = rv.getChildViewHolder(rv.getChildAt(k)) as? VH ?: continue
-            val pos = h.bindingAdapterPosition
-            if (pos in items.indices) bindEpg(h, items[pos])
-        }
-    }
-
-    private fun bindLogo(h: VH, c: Channel) {
-        if (c.logo.startsWith("http")) {
-            h.box.visibility = View.VISIBLE
-            h.logo.visibility = View.VISIBLE
-            h.logoPh.visibility = View.GONE
-            Img.load(h.logo, c.logo, 96)
-        } else {
-            h.logo.tag = null
-            h.logo.setImageDrawable(null)
-            h.logo.visibility = View.GONE
-            // Los episodios no tienen logo: muestra un triángulo de reproducción.
-            h.logoPh.text = if (c.type == 2 && c.seriesId == 0) "▶" else (c.name.trim().firstOrNull()?.uppercase() ?: "?")
-            h.logoPh.visibility = View.VISIBLE
-        }
-    }
-
-    override fun onBindViewHolder(h: VH, i: Int) {
-        val c = items[i]
-        h.name.text = c.name
-        bindEpg(h, c)
-        h.star.visibility = if (isFav(c)) View.VISIBLE else View.GONE
-        h.box.visibility = if (Theme.logos) View.VISIBLE else View.GONE
-        if (Theme.logos) bindLogo(h, c)
-        h.itemView.setOnFocusChangeListener { v, f -> Ui.scale(v, f) }
-        h.itemView.setOnClickListener { onPlay(h.bindingAdapterPosition) }
-        h.itemView.setOnLongClickListener {
-            val pos = h.bindingAdapterPosition
-            onFav(c, pos)
-            h.star.visibility = if (isFav(c)) View.VISIBLE else View.GONE
-            true
-        }
-    }
-
-    override fun getItemCount() = items.size
-}
-
-/** Tarjetas tipo plataforma de streaming: pósters 2:3 (películas/series) o fichas 16:9 (en vivo). */
+/** Tarjetas tipo plataforma de streaming: pósters 2:3 (películas/series) o fichas 16:9 (en vivo/episodios). */
 class PosterAdapter(
     var cardW: Int,
     var wide: Boolean,
@@ -186,6 +26,11 @@ class PosterAdapter(
     var items: List<Channel> = emptyList()
     var gap: Int = 0
     var bottomGap: Int = 0
+
+    /** Columnas de la cuadrícula (0 = fila horizontal de Inicio, sin límites de foco). */
+    var gridCols: Int = 0
+    var onExitUp: (() -> Unit)? = null
+    var onExitLeft: (() -> Unit)? = null
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val card: View = v.findViewById(R.id.card)
@@ -208,12 +53,22 @@ class PosterAdapter(
         return h
     }
 
-    private fun subOf(c: Channel): String {
+    fun subOf(c: Channel): String {
         if (c.type == 0) {
             if (Theme.epg) Epg.nowNext(c).first?.let { return it.title }
             return c.group
         }
+        if (c.type == 2 && c.seriesId == 0) return "Episodio"
         return if (c.rating.isNotEmpty()) "★ ${c.rating}  ·  ${c.group}" else c.group
+    }
+
+    /** Actualiza la guía de las tarjetas visibles sin tocar el foco. */
+    fun refreshEpg(rv: RecyclerView) {
+        for (k in 0 until rv.childCount) {
+            val h = rv.getChildViewHolder(rv.getChildAt(k)) as? VH ?: continue
+            val pos = h.bindingAdapterPosition
+            if (pos in items.indices) h.sub.text = subOf(items[pos])
+        }
     }
 
     override fun onBindViewHolder(h: VH, i: Int) {
@@ -244,7 +99,7 @@ class PosterAdapter(
                 h.poster.setPadding(0, 0, 0, 0)
                 h.poster.scaleType = ImageView.ScaleType.CENTER_CROP
             }
-            Img.load(h.poster, c.logo, if (isLive) 140 else 190)
+            Img.load(h.poster, c.logo, 190)
         } else {
             h.poster.tag = null
             h.poster.setImageDrawable(null)
@@ -252,7 +107,7 @@ class PosterAdapter(
         if (showImg) {
             h.ph.visibility = View.GONE
         } else {
-            h.ph.text = c.name.trim().firstOrNull()?.uppercase() ?: "?"
+            h.ph.text = if (c.type == 2 && c.seriesId == 0) "▶" else (c.name.trim().firstOrNull()?.uppercase() ?: "?")
             h.ph.visibility = View.VISIBLE
         }
         h.title.text = c.name
@@ -270,6 +125,19 @@ class PosterAdapter(
             onFav(c)
             h.star.visibility = if (isFav(c)) View.VISIBLE else View.GONE
             true
+        }
+        // Límites del foco: sin saltos raros a la barra lateral al recorrer la cartelera.
+        h.card.setOnKeyListener { _, code, e ->
+            if (e.action != KeyEvent.ACTION_DOWN || gridCols <= 0) return@setOnKeyListener false
+            val p = h.bindingAdapterPosition
+            if (p < 0) return@setOnKeyListener false
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> p + gridCols >= items.size
+                KeyEvent.KEYCODE_DPAD_RIGHT -> p + 1 >= items.size || (p + 1) % gridCols == 0
+                KeyEvent.KEYCODE_DPAD_UP -> if (p < gridCols) { onExitUp?.invoke(); true } else false
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (p % gridCols == 0) { onExitLeft?.invoke(); true } else false
+                else -> false
+            }
         }
     }
 
@@ -424,6 +292,7 @@ class HomeAdapter(
         a.cardW = w
         a.gap = (12 * d).toInt()
         a.bottomGap = (4 * d).toInt()
+        a.gridCols = 0
         a.items = row.items
         a.notifyDataSetChanged()
     }

@@ -14,9 +14,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -43,47 +45,36 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
     private lateinit var sidebar: View
     private lateinit var nav: List<TextView>
     private lateinit var homeRv: RecyclerView
-    private lateinit var liveBox: View
     private lateinit var catBox: View
-    private lateinit var listTitle: TextView
-    private lateinit var listSub: TextView
     private lateinit var catTitle: TextView
     private lateinit var catSub: TextView
-    private lateinit var groupsRv: RecyclerView
-    private lateinit var channelsRv: RecyclerView
-    private lateinit var chipsRv: RecyclerView
+    private lateinit var chipsScroll: HorizontalScrollView
+    private lateinit var chipsRow: LinearLayout
+    private val chipViews = ArrayList<TextView>()
     private lateinit var gridRv: RecyclerView
     private lateinit var status: TextView
 
     private lateinit var homeAd: HomeAdapter
-    private lateinit var groupAd: GroupAdapter
-    private lateinit var chAd: ChannelAdapter
-    private lateinit var chipAd: ChipAdapter
     private lateinit var posterAd: PosterAdapter
     private val ui = Handler(Looper.getMainLooper())
 
     private var section = SEC_HOME
     private var listMode = MODE_LIVE
-    private var groupNames = listOf<String>()
     private var chipNames = listOf<String>()
     private var favSet = HashSet<String>()
-    private var pendingGroup = 1
     private var pendingChip = 0
     private var lastGridPos = 0
-    private var inSeries = false
     private var seriesOrigin = SEC_HOME
     private var baseStatus = ""
     private var headerEpg = ""
-    private var cred: Xtream.Cred? = null
+    private val cred: Xtream.Cred? get() = Xtream.fromUrl(playlistUrl())
     private var sig = ""
     @Volatile private var epgBusy = false
     private var server: PhoneServer? = null
     private var qrDlg: AlertDialog? = null
 
-    private val pickRun = Runnable { showGroup(pendingGroup) }
     private val chipRun = Runnable {
-        if ((section == SEC_MOVIES || section == SEC_SERIES) && !inSeries && listMode == MODE_LIVE && catBox.visibility == View.VISIBLE)
-            applyChip(pendingChip)
+        if (listMode == MODE_LIVE && catBox.visibility == View.VISIBLE) applyChip(pendingChip)
     }
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Ui.wrap(base))
@@ -101,27 +92,20 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
         favSet = HashSet(prefs.getStringSet("favs", emptySet()) ?: emptySet())
 
         homeRv = findViewById(R.id.homeRv)
-        liveBox = findViewById(R.id.liveBox)
         catBox = findViewById(R.id.catBox)
-        listTitle = findViewById(R.id.listTitle)
-        listSub = findViewById(R.id.listSub)
         catTitle = findViewById(R.id.catTitle)
         catSub = findViewById(R.id.catSub)
-        groupsRv = findViewById(R.id.groups)
-        channelsRv = findViewById(R.id.channels)
-        chipsRv = findViewById(R.id.chips)
+        chipsScroll = findViewById(R.id.chipsScroll)
+        chipsRow = findViewById(R.id.chipsRow)
         gridRv = findViewById(R.id.grid)
         status = findViewById(R.id.status)
 
         status.setTextColor(Theme.dim)
-        listTitle.setTextColor(Theme.text); listSub.setTextColor(Theme.dim)
         catTitle.setTextColor(Theme.text); catSub.setTextColor(Theme.dim)
         findViewById<TextView>(R.id.brand).setTextColor(Theme.text)
         findViewById<View>(R.id.brandBar).backgroundTintList = ColorStateList.valueOf(Theme.accent)
 
-        val gl = groupsRv.layoutParams
-        gl.width = (Theme.groupW * resources.displayMetrics.density).toInt()
-        groupsRv.layoutParams = gl
+        Img.init(cacheDir)
 
         // Barra lateral
         nav = listOf(R.id.navHome, R.id.navLive, R.id.navMovies, R.id.navSeries, R.id.navSearch, R.id.navSettings)
@@ -153,51 +137,20 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
         )
         homeRv.adapter = homeAd
 
-        // En vivo / episodios / búsqueda
-        groupAd = GroupAdapter { i ->
-            groupAd.select(i)
-            pendingGroup = i
-            ui.removeCallbacks(pickRun)
-            ui.postDelayed(pickRun, 150)
-        }
-        chAd = ChannelAdapter(
-            onPlay = { i -> onRowItem(i) },
-            onFav = { c, pos -> toggleFav(c, pos) },
-            isFav = { c -> c.key in favSet }
-        )
-        for (rv in listOf(groupsRv, channelsRv)) {
-            rv.layoutManager = LinearLayoutManager(this)
-            rv.itemAnimator = null
-            rv.setHasFixedSize(true)
-            rv.setItemViewCacheSize(8)
-        }
-        groupsRv.adapter = groupAd
-        channelsRv.adapter = chAd
-
-        // Películas / series
-        chipAd = ChipAdapter { i ->
-            chipAd.select(i)
-            pendingChip = i
-            ui.removeCallbacks(chipRun)
-            ui.postDelayed(chipRun, 140)
-        }
-        chipsRv.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
-        chipsRv.itemAnimator = null
-        chipsRv.clipChildren = false
-        chipsRv.adapter = chipAd
+        // Cartelera (En vivo, Películas, Series, resultados y episodios)
         gridRv.itemAnimator = null
         gridRv.clipChildren = false
         posterAd = PosterAdapter(0, false, onPlay = { c -> onPoster(c) }, onFav = { c -> toggleFav(c, posterAd.items.indexOf(c)) }, isFav = { c -> c.key in favSet })
         gridRv.adapter = posterAd
-
-        showHome(false)
-        ui.postDelayed({ checkUpdate(false) }, 4500)
-
-        if (File(cacheDir, FILE).exists()) loadFile()
-        else {
-            status.text = "Añade tu lista escaneando el QR con el celular"
-            window.decorView.post { qrDialog() }
+        // Límites del foco en la cartelera: ▲ vuelve a las categorías y ◄ al menú de la sección actual.
+        posterAd.onExitUp = { focusChips() }
+        posterAd.onExitLeft = {
+            val i = if (listMode == MODE_SEARCH) 4 else section.coerceIn(0, 3)
+            nav[i].requestFocus()
         }
+
+        ui.postDelayed({ checkUpdate(false) }, 4500)
+        restore()
     }
 
     override fun onResume() {
@@ -242,14 +195,12 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
 
     private fun setSection(s: Int, focusContent: Boolean = false) {
         section = s
-        inSeries = false
         listMode = MODE_LIVE
-        showGroups(true)
+        pendingChip = 0
         updateNav()
         when (s) {
             SEC_HOME -> showHome(focusContent)
-            SEC_LIVE -> showLive(resetGroup = true, focusContent = focusContent)
-            SEC_MOVIES, SEC_SERIES -> showCatalog(s, focusContent = focusContent, resetChip = true)
+            SEC_LIVE, SEC_MOVIES, SEC_SERIES -> showCatalog(s, focusContent = focusContent, resetChip = true)
         }
     }
 
@@ -267,15 +218,14 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
         else -> "resultados"
     }
 
-    private fun showGroups(show: Boolean) {
-        groupsRv.visibility = if (show) View.VISIBLE else View.GONE
-        val lp = channelsRv.layoutParams as LinearLayout.LayoutParams
-        val want = if (show) Theme.dp(18) else 0
-        if (lp.leftMargin != want) {
-            lp.leftMargin = want
-            channelsRv.layoutParams = lp
-        }
+    private fun oneNoun(): String = when (section) {
+        SEC_LIVE -> "canal"
+        SEC_MOVIES -> "película"
+        SEC_SERIES -> "serie"
+        else -> "resultado"
     }
+
+    private fun count(n: Int, one: String, many: String): String = if (n == 1) "1 $one" else "$n $many"
 
     // ---------- Inicio ----------
     private fun featured(): Channel? {
@@ -306,15 +256,13 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
     }
 
     private fun summary(): String =
-        "${Store.live.size} canales  ·  ${Store.vod.size} películas  ·  ${Store.series.size} series   ·   OK: abrir   ·   OK mantenido: ★"
+        "${count(Store.live.size, "canal", "canales")}  ·  ${count(Store.vod.size, "película", "películas")}  ·  ${count(Store.series.size, "serie", "series")}   ·   OK: abrir   ·   OK mantenido: ★"
 
     private fun showHome(focusContent: Boolean = false) {
         listMode = MODE_LIVE
-        inSeries = false
         homeRv.visibility = View.VISIBLE
-        liveBox.visibility = View.GONE
         catBox.visibility = View.GONE
-        val hadFocus = homeRv.hasFocus()
+        val hadFocus = homeRv.hasFocus() || homeRv.findFocus() != null
         homeAd.setup(featured(), buildRows(), Store.all.isEmpty())
         baseStatus = if (Store.all.isEmpty()) "Sin lista: añade una desde el celular o inicia sesión" else summary()
         status.text = baseStatus
@@ -348,103 +296,51 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
         else openChannel(c, posterAd.items)
     }
 
-    private fun onRowItem(i: Int) {
-        val c = chAd.items.getOrNull(i) ?: return
-        if (c.type == 2 && c.seriesId > 0) { openSeries(c, section); return }
-        openChannel(c, chAd.items)
-    }
-
-    // ---------- En vivo ----------
-    private fun showLive(resetGroup: Boolean, focusContent: Boolean = false) {
-        listMode = MODE_LIVE
-        inSeries = false
-        section = SEC_LIVE
-        updateNav()
-        homeRv.visibility = View.GONE
-        catBox.visibility = View.GONE
-        liveBox.visibility = View.VISIBLE
-        showGroups(true)
-        listTitle.text = "En vivo"
-        val items = Store.live
-        groupNames = listOf("★ Favoritos", "Todos") + items.map { it.group }.distinct()
-        if (resetGroup) pendingGroup = 1
-        pendingGroup = pendingGroup.coerceIn(0, groupNames.size - 1)
-        groupAd.items = groupNames
-        groupAd.selected = pendingGroup
-        groupAd.notifyDataSetChanged()
-        showGroup(pendingGroup)
-        if (items.isEmpty()) status.text = "La lista no tiene canales en vivo"
-        if (focusContent) focusLive()
-    }
-
-    private fun showGroup(g: Int) {
-        if (g !in groupNames.indices) return
-        inSeries = false
-        val items = Store.live
-        val list = when (g) {
-            0 -> items.filter { it.key in favSet }
-            1 -> items
-            else -> items.filter { it.group == groupNames[g] }
-        }
-        chAd.items = list
-        chAd.notifyDataSetChanged()
-        channelsRv.scrollToPosition(0)
-        val label = "${list.size} canales"
-        listSub.text = "·  $label  ·  OK: ver  ·  OK mantenido: ★"
-        baseStatus = "En vivo  ·  $label"
-        status.text = baseStatus
-        if (list.isEmpty() && g == 0) status.text = "Aún no tienes canales favoritos (mantén pulsado OK sobre un canal para añadir ★)"
-    }
-
-    private fun focusLive() {
-        groupsRv.postDelayed({
-            val v = groupsRv.layoutManager?.findViewByPosition(pendingGroup)
-            if (v != null) v.requestFocus() else channelsRv.layoutManager?.findViewByPosition(0)?.requestFocus()
-        }, 150)
-    }
-
-    // ---------- Películas / series ----------
+    // ---------- Cartelera (En vivo, Películas, Series) ----------
     private fun firstGridPos(): Int = (gridRv.layoutManager as? GridLayoutManager)?.findFirstVisibleItemPosition() ?: 0
 
-    private fun setupGrid() {
+    private fun setupGrid(wide: Boolean) {
         val dm = resources.displayMetrics
         val d = dm.density
         val avail = dm.widthPixels - (172 * d).toInt() - (56 * d).toInt()
         val gap = (11 * d).toInt()
-        val minW = (146 * d).toInt()
+        val minW = ((if (wide) 168 else 146) * d).toInt()
         val span = ((avail + gap) / (minW + gap)).toInt().coerceIn(3, 6)
         val cardW = (avail / span) - gap
         val lm = gridRv.layoutManager as? GridLayoutManager
         if (lm == null || lm.spanCount != span) {
             gridRv.layoutManager = GridLayoutManager(this, span)
-            gridRv.adapter = posterAd
             gridRv.scrollToPosition(0)
-        } else if (gridRv.adapter !== posterAd) gridRv.adapter = posterAd
+        }
+        if (gridRv.adapter !== posterAd) gridRv.adapter = posterAd
         posterAd.cardW = cardW
         posterAd.gap = gap
         posterAd.bottomGap = gap
+        posterAd.gridCols = span
     }
 
     private fun showCatalog(s: Int, focusContent: Boolean = false, resetChip: Boolean = true, restorePos: Int = -1, focusPoster: Boolean = false) {
         section = s
-        inSeries = false
         listMode = MODE_LIVE
         updateNav()
         homeRv.visibility = View.GONE
-        liveBox.visibility = View.GONE
         catBox.visibility = View.VISIBLE
+        chipsScroll.visibility = View.VISIBLE
         val items = itemsOf(s)
-        catTitle.text = if (s == SEC_MOVIES) "Películas" else "Series"
-        val names = listOf("Todas", "★ Favoritos") + items.map { it.group }.distinct()
+        catTitle.text = when (s) {
+            SEC_LIVE -> "En vivo"
+            SEC_MOVIES -> "Películas"
+            else -> "Series"
+        }
+        val names = listOf(if (s == SEC_LIVE) "Todos" else "Todas", "★ Favoritos") + items.map { it.group }.distinct()
         val sel = if (resetChip) 0 else pendingChip.coerceIn(0, names.size - 1)
         if (names != chipNames) {
+            val hadFocus = chipsScroll.findFocus() != null
             chipNames = names
-            chipAd.items = names
-            chipAd.selected = sel
-            chipAd.notifyDataSetChanged()
-            chipsRv.scrollToPosition(sel)
-        } else chipAd.select(sel)
-        setupGrid()
+            buildChips(names, sel)
+            if (hadFocus) chipsScroll.postDelayed({ focusChips() }, 60)
+        } else selectChip(sel)
+        setupGrid(s == SEC_LIVE)
         applyChip(sel, if (resetChip) -1 else restorePos)
         when {
             focusPoster -> focusPosterPos(if (restorePos >= 0) restorePos else 0)
@@ -452,22 +348,73 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
         }
     }
 
+    /** Categorías en una fila desplazable (TextView normales: el foco nunca se pierde al deslizar). */
+    private fun buildChips(names: List<String>, sel: Int) {
+        chipsRow.removeAllViews()
+        chipViews.clear()
+        val d = resources.displayMetrics.density
+        val navId = nav[if (section == SEC_HOME) 0 else section.coerceIn(0, 3)].id
+        names.forEachIndexed { i, name ->
+            val tv = layoutInflater.inflate(R.layout.item_chip, chipsRow, false) as TextView
+            tv.text = name
+            tv.background = Theme.chipBg()
+            tv.setTextColor(Theme.navText())
+            tv.id = View.generateViewId()
+            tv.isActivated = i == sel
+            // ► en el último chip se queda ahí y ◄ en el primero vuelve al menú: nunca salta a Inicio.
+            tv.nextFocusRightId = if (i == names.size - 1) tv.id else View.NO_ID
+            tv.nextFocusLeftId = if (i == 0) navId else View.NO_ID
+            tv.setOnFocusChangeListener { v, f ->
+                if (f) v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(100).start()
+                else v.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
+                if (f) pickChip(i)
+            }
+            tv.setOnClickListener { pickChip(i) }
+            tv.setOnKeyListener { _, code, e ->
+                // ▼ siempre baja a la cartelera (aunque esté vacía, el foco se queda en los chips).
+                if (e.action == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    ui.removeCallbacks(chipRun)
+                    if (chipNames.isNotEmpty()) applyChip(pendingChip)
+                    if (posterAd.items.isNotEmpty()) focusPosterPos(0, 0)
+                    true
+                } else false
+            }
+            chipsRow.addView(tv)
+            chipViews.add(tv)
+        }
+        chipsScroll.post {
+            val v = chipViews.getOrNull(sel) ?: return@post
+            chipsScroll.scrollTo((v.left - (24 * d).toInt()).coerceAtLeast(0), 0)
+        }
+    }
+
+    private fun pickChip(i: Int) {
+        selectChip(i)
+        pendingChip = i
+        ui.removeCallbacks(chipRun)
+        ui.postDelayed(chipRun, 140)
+    }
+
+    private fun selectChip(i: Int) {
+        for (k in chipViews.indices) chipViews[k].isActivated = k == i
+    }
+
     private fun applyChip(i: Int, restorePos: Int = -1) {
         if (i !in chipNames.indices) return
         pendingChip = i
-        chipAd.select(i)
+        selectChip(i)
         val items = itemsOf(section)
         val list = when (i) {
             0 -> items
             1 -> items.filter { it.key in favSet }
             else -> items.filter { it.group == chipNames[i] }
         }
-        posterAd.wide = false
+        posterAd.wide = section == SEC_LIVE
         posterAd.items = list
         posterAd.notifyDataSetChanged()
         if (restorePos >= 0) (gridRv.layoutManager as? GridLayoutManager)?.scrollToPositionWithOffset(restorePos.coerceAtLeast(0), 0)
         else gridRv.scrollToPosition(0)
-        val label = "${list.size} ${noun()}"
+        val label = count(list.size, oneNoun(), noun())
         catSub.text = "·  $label  ·  OK: abrir  ·  OK mantenido: ★"
         baseStatus = "${catTitle.text}  ·  $label"
         status.text = baseStatus
@@ -479,9 +426,16 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
     }
 
     private fun focusCatalog() {
-        chipsRv.postDelayed({
-            chipsRv.layoutManager?.findViewByPosition(pendingChip)?.requestFocus()
+        chipsScroll.postDelayed({
+            if (chipsScroll.visibility == View.VISIBLE && focusChips()) return@postDelayed
+            focusPosterPos(0, 0)
         }, 150)
+    }
+
+    private fun focusChips(): Boolean {
+        if (chipsScroll.visibility != View.VISIBLE) return false
+        val v = chipViews.getOrNull(pendingChip) ?: return false
+        return v.requestFocus()
     }
 
     private fun focusPosterPos(pos: Int, delay: Long = 180) {
@@ -492,12 +446,6 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
         }, delay)
     }
 
-    private fun focusChannel(pos: Int, delay: Long = 170) {
-        channelsRv.postDelayed({
-            channelsRv.layoutManager?.findViewByPosition(pos)?.requestFocus()
-        }, delay)
-    }
-
     // ---------- Series (episodios) ----------
     private fun openSeries(c: Channel, origin: Int) {
         val cr = cred ?: run {
@@ -505,7 +453,7 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
             Toast.makeText(this, "Series: se necesita una lista Xtream", Toast.LENGTH_SHORT).show()
             return
         }
-        if (origin == SEC_MOVIES || origin == SEC_SERIES) lastGridPos = firstGridPos()
+        if (origin != SEC_HOME) lastGridPos = firstGridPos()
         status.text = "Cargando episodios de ${c.name}…"
         Thread {
             try {
@@ -513,21 +461,21 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
                 ui.post {
                     if (isFinishing) return@post
                     if (eps.isEmpty()) { status.text = "Esta serie no tiene episodios"; return@post }
-                    inSeries = true
                     seriesOrigin = origin
                     listMode = MODE_EPISODES
                     homeRv.visibility = View.GONE
-                    catBox.visibility = View.GONE
-                    liveBox.visibility = View.VISIBLE
-                    showGroups(false)
-                    listTitle.text = c.name
-                    listSub.text = "·  ${eps.size} episodios  ·  Atrás: volver"
-                    chAd.items = eps
-                    chAd.notifyDataSetChanged()
-                    channelsRv.scrollToPosition(0)
+                    catBox.visibility = View.VISIBLE
+                    chipsScroll.visibility = View.GONE
+                    catTitle.text = c.name
+                    catSub.text = "·  ${eps.size} episodios  ·  Atrás: volver"
+                    setupGrid(true)
+                    posterAd.wide = true
+                    posterAd.items = eps
+                    posterAd.notifyDataSetChanged()
+                    gridRv.scrollToPosition(0)
                     baseStatus = "${c.name}  ·  ${eps.size} episodios"
                     status.text = "$baseStatus  ·  OK: reproducir"
-                    focusChannel(0)
+                    focusPosterPos(0, 120)
                 }
             } catch (e: Throwable) {
                 ui.post { status.text = "Error: ${e.message}" }
@@ -536,23 +484,22 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
     }
 
     private fun restoreCatalog(origin: Int) {
-        if (origin == SEC_MOVIES || origin == SEC_SERIES) {
-            showCatalog(origin, resetChip = false, restorePos = lastGridPos, focusPoster = true)
-        } else {
-            section = SEC_HOME
-            updateNav()
-            showHome(false)
-            focusHome()
+        when (origin) {
+            SEC_LIVE, SEC_MOVIES, SEC_SERIES -> showCatalog(origin, resetChip = false, restorePos = lastGridPos, focusPoster = true)
+            else -> {
+                section = SEC_HOME
+                updateNav()
+                showHome(false)
+                focusHome()
+            }
         }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
-            inSeries -> {
-                inSeries = false
+            listMode == MODE_EPISODES -> {
                 listMode = MODE_LIVE
-                showGroups(true)
                 restoreCatalog(seriesOrigin)
             }
             listMode == MODE_SEARCH -> closeSearch()
@@ -566,11 +513,9 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
 
     private fun closeSearch() {
         listMode = MODE_LIVE
-        showGroups(true)
         updateNav()
         when (section) {
-            SEC_LIVE -> { showLive(resetGroup = false); focusLive() }
-            SEC_MOVIES, SEC_SERIES -> showCatalog(section, resetChip = false, restorePos = lastGridPos, focusPoster = true)
+            SEC_LIVE, SEC_MOVIES, SEC_SERIES -> showCatalog(section, resetChip = false, restorePos = lastGridPos, focusPoster = true)
             else -> { showHome(false); focusHome() }
         }
     }
@@ -581,14 +526,9 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
         if (!added) favSet.remove(k)
         prefs.edit().putStringSet("favs", HashSet(favSet)).apply()
         Toast.makeText(this, if (added) "★ Añadido a favoritos" else "Quitado de favoritos", Toast.LENGTH_SHORT).show()
-        if (inSeries) return
-        if (section == SEC_LIVE && listMode == MODE_LIVE && pendingGroup == 0) {
-            showGroup(0)
-            focusChannel(pos.coerceAtLeast(0).coerceAtMost((chAd.items.size - 1).coerceAtLeast(0)))
-        } else if ((section == SEC_MOVIES || section == SEC_SERIES) && listMode == MODE_LIVE && catBox.visibility == View.VISIBLE && pendingChip == 1) {
-            applyChip(1)
-            focusPosterPos(pos.coerceAtLeast(0).coerceAtMost((posterAd.items.size - 1).coerceAtLeast(0)))
-        }
+        if (listMode != MODE_LIVE || pendingChip != 1) return
+        applyChip(1)
+        focusPosterPos(pos.coerceIn(0, (posterAd.items.size - 1).coerceAtLeast(0)))
     }
 
     // ---------- Búsqueda ----------
@@ -598,28 +538,28 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
             if (listMode == MODE_SEARCH) closeSearch()
             return
         }
-        if (catBox.visibility == View.VISIBLE) lastGridPos = firstGridPos()
+        if (catBox.visibility == View.VISIBLE && listMode == MODE_LIVE) lastGridPos = firstGridPos()
         status.text = "Buscando «$t»…"
         Thread {
             val f = Ui.fold(t)
             val r = Store.all.filter { Ui.fold(it.name).contains(f) }.take(400)
             ui.post {
                 if (isFinishing) return@post
-                inSeries = false
                 listMode = MODE_SEARCH
                 updateNav()
                 homeRv.visibility = View.GONE
-                catBox.visibility = View.GONE
-                liveBox.visibility = View.VISIBLE
-                showGroups(false)
-                listTitle.text = "Resultados"
-                listSub.text = "·  «$t»: ${r.size}  ·  Atrás: volver"
-                chAd.items = r
-                chAd.notifyDataSetChanged()
-                channelsRv.scrollToPosition(0)
+                catBox.visibility = View.VISIBLE
+                chipsScroll.visibility = View.GONE
+                catTitle.text = "Resultados"
+                catSub.text = "·  «$t»: ${r.size}  ·  Atrás: volver"
+                setupGrid(false)
+                posterAd.wide = false
+                posterAd.items = r
+                posterAd.notifyDataSetChanged()
+                gridRv.scrollToPosition(0)
                 baseStatus = "Búsqueda «$t»: ${r.size} resultados"
                 status.text = baseStatus
-                if (r.isNotEmpty()) focusChannel(0)
+                if (r.isNotEmpty()) focusPosterPos(0, 120)
             }
         }.start()
     }
@@ -644,6 +584,40 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
 
     private fun clearCaches() {
         for (n in listOf("vod.json", "vodcat.json", "series.json", "seriescat.json", "epg.xml")) File(cacheDir, n).delete()
+        DiskCache.clear(cacheDir)
+        File(cacheDir, "xtream.ok").delete()
+    }
+
+    private fun saveCache(markLoaded: Boolean = false) {
+        val live = Store.live
+        val vod = Store.vod
+        val series = Store.series
+        val epg = headerEpg
+        if (live.isEmpty() && vod.isEmpty() && series.isEmpty()) return
+        DiskCache.saveAsync(cacheDir, live, vod, series, epg) {
+            if (markLoaded) {
+                try { File(cacheDir, "xtream.ok").createNewFile() } catch (e: Throwable) { }
+            }
+        }
+    }
+
+    /** Abre la app con la lista guardada: sin volver a descargar ni parsear nada. */
+    private fun restore() {
+        val epg = DiskCache.load(cacheDir)
+        if (epg != null) {
+            headerEpg = epg
+            showHome(false)
+            loadEpg(epgUrl())
+            // La caché pudo quedar a medias (se cerró la app mientras cargaba): completa una vez.
+            if (!File(cacheDir, "xtream.ok").exists() && Xtream.fromUrl(playlistUrl()) != null) loadXtream()
+            return
+        }
+        showHome(false)
+        if (File(cacheDir, FILE).exists()) loadFile()
+        else {
+            status.text = "Añade tu lista escaneando el QR con el celular"
+            window.decorView.post { qrDialog() }
+        }
     }
 
     private var m3uVod: List<Channel> = emptyList()
@@ -667,6 +641,7 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
         headerEpg = p.epg
         if (p.channels.isEmpty()) status.text = "La lista está vacía o no es un M3U válido"
         setSection(section)
+        saveCache(markLoaded = Xtream.fromUrl(playlistUrl()) == null)
         loadEpg(epgUrl())
         loadXtream()
     }
@@ -751,19 +726,19 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
 
     // ---------- Películas y series por API Xtream ----------
     private fun loadXtream() {
-        val c = Xtream.fromUrl(playlistUrl())
-        cred = c
-        if (c == null) return
+        val c = cred ?: return
         val needVod = Store.vod.isEmpty()
         val needSeries = Store.series.isEmpty()
         if (!needVod && !needSeries) return
         Thread {
             Thread.currentThread().priority = Thread.MIN_PRIORITY
+            var ok = true
             if (needVod) {
                 try {
                     val v = Xtream.vod(c, cacheDir)
                     ui.post { Store.vod = v; onCatalogUpdated(SEC_MOVIES) }
                 } catch (e: Throwable) {
+                    ok = false
                     ui.post {
                         if (Store.vod.isEmpty() && m3uVod.isNotEmpty()) { Store.vod = m3uVod; onCatalogUpdated(SEC_MOVIES) }
                         status.text = "Películas no disponibles (${e.message})"
@@ -775,20 +750,23 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
                     val s = Xtream.series(c, cacheDir)
                     ui.post { Store.series = s; onCatalogUpdated(SEC_SERIES) }
                 } catch (e: Throwable) {
+                    ok = false
                     ui.post {
                         if (Store.series.isEmpty() && m3uSeries.isNotEmpty()) { Store.series = m3uSeries; onCatalogUpdated(SEC_SERIES) }
                         status.text = "Series no disponibles (${e.message})"
                     }
                 }
             }
+            if (ok) ui.post { saveCache(markLoaded = true) }
         }.start()
     }
 
     private fun onCatalogUpdated(sec: Int) {
         if (isFinishing) return
+        saveCache()
         if (section == SEC_HOME) { showHome(false); return }
-        if (section == sec && listMode == MODE_LIVE && !inSeries) {
-            val hadGridFocus = gridRv.hasFocus()
+        if (section == sec && listMode == MODE_LIVE) {
+            val hadGridFocus = gridRv.hasFocus() || gridRv.findFocus() != null
             showCatalog(sec, resetChip = false)
             if (hadGridFocus) focusPosterPos(0)
         } else if (baseStatus.isNotEmpty()) status.text = baseStatus
@@ -821,7 +799,7 @@ class MainActivity : Activity(), PhoneServer.Callbacks {
                 }
                 Epg.load(f)
                 ui.post {
-                    chAd.refreshEpg(channelsRv)
+                    posterAd.refreshEpg(gridRv)
                     if (section == SEC_HOME && !isFinishing) showHome(false)
                 }
             } catch (e: Throwable) {

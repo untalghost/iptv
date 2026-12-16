@@ -11,6 +11,10 @@ import android.view.WindowManager
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -19,6 +23,7 @@ import java.net.NetworkInterface
 import java.net.URL
 import java.text.Normalizer
 import java.util.Collections
+import java.util.concurrent.Executors
 
 /** type: 0 = TV en vivo, 1 = película, 2 = serie. seriesId > 0 => carpeta de serie (se abre para ver episodios). */
 data class Channel(
@@ -37,6 +42,108 @@ object Store {
     @Volatile var series: List<Channel> = emptyList()
     val all: List<Channel> get() = live + vod + series
     var current: List<Channel> = emptyList()
+}
+
+/**
+ * Copia en disco de la lista ya procesada. Al abrir la app se lee este archivo (rápido)
+ * en lugar de volver a descargar/parsear el M3U y las películas/series de Xtream.
+ */
+object DiskCache {
+    private const val FILE = "store.bin"
+    private const val VER = 1
+    private val pool = Executors.newSingleThreadExecutor()
+    @Volatile private var gen = 0
+
+    fun save(dir: File, live: List<Channel>, vod: List<Channel>, series: List<Channel>, epg: String) {
+        try {
+            val tmp = File(dir, "$FILE.tmp")
+            DataOutputStream(BufferedOutputStream(tmp.outputStream(), 1 shl 16)).use { o ->
+                o.writeInt(VER)
+                w(o, epg)
+                list(o, live)
+                list(o, vod)
+                list(o, series)
+            }
+            val f = File(dir, FILE)
+            if (!tmp.renameTo(f)) {
+                f.delete()
+                tmp.renameTo(f)
+            }
+        } catch (e: Throwable) {
+            File(dir, "$FILE.tmp").delete()
+        }
+    }
+
+    /** Guarda en un solo hilo (en orden) y avisa al terminar. */
+    fun saveAsync(dir: File, live: List<Channel>, vod: List<Channel>, series: List<Channel>, epg: String, done: (() -> Unit)? = null) {
+        val g = gen
+        pool.execute {
+            if (g != gen) return@execute
+            save(dir, live, vod, series, epg)
+            done?.invoke()
+        }
+    }
+
+    /** Devuelve la guía EPG guardada, o null si no había caché válida. */
+    fun load(dir: File): String? {
+        val f = File(dir, FILE)
+        if (!f.exists()) return null
+        return try {
+            DataInputStream(BufferedInputStream(f.inputStream(), 1 shl 16)).use { i ->
+                if (i.readInt() != VER) return null
+                val epg = r(i)
+                val live = list(i)
+                val vod = list(i)
+                val series = list(i)
+                if (live.isEmpty() && vod.isEmpty() && series.isEmpty()) return null
+                Store.live = live
+                Store.vod = vod
+                Store.series = series
+                epg
+            }
+        } catch (e: Throwable) {
+            f.delete()
+            null
+        }
+    }
+
+    fun clear(dir: File) {
+        gen++
+        File(dir, FILE).delete()
+        File(dir, "$FILE.tmp").delete()
+    }
+
+    private fun list(o: DataOutputStream, l: List<Channel>) {
+        o.writeInt(l.size)
+        for (c in l) {
+            w(o, c.name); w(o, c.url); w(o, c.group); w(o, c.logo); w(o, c.tvgId)
+            o.writeInt(c.type); o.writeInt(c.seriesId); w(o, c.rating); w(o, c.plot)
+        }
+    }
+
+    private fun list(i: DataInputStream): List<Channel> {
+        val n = i.readInt()
+        if (n < 0 || n > 2_000_000) throw IOException("caché dañada")
+        val l = ArrayList<Channel>(minOf(n, 4096))
+        repeat(n) {
+            l.add(Channel(r(i), r(i), r(i), r(i), r(i), i.readInt(), i.readInt(), r(i), r(i)))
+        }
+        return l
+    }
+
+    private fun w(o: DataOutputStream, s: String) {
+        val b = s.toByteArray(Charsets.UTF_8)
+        o.writeInt(b.size)
+        o.write(b)
+    }
+
+    private fun r(i: DataInputStream): String {
+        val n = i.readInt()
+        if (n < 0 || n > 4_000_000) throw IOException("caché dañada")
+        val b = ByteArray(n)
+        i.readFully(b)
+        return String(b, Charsets.UTF_8)
+    }
 }
 
 /** Credenciales Xtream separadas: servidor, usuario y contraseña. */
